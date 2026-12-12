@@ -8,7 +8,8 @@
     "dev": "nodemon server.js",
     "prod": "node server.js",
     "test": "mocha --exit",
-    "seed": "node scripts/seed.js"
+    "seed": "node scripts/seed.js",
+    "seed:demo": "node scripts/seed-demo.js"
   },
   "dependencies": {
     "bcrypt": "^5.0.1",
