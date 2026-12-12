@@ -1,9 +1,11 @@
-// Unit tests for the shared Assignment 2 platform code (error handling, date rules,
-// health check). Database calls are stubbed with Sinon, so no MongoDB connection is needed.
+// Unit tests for the remaining Assignment 1 functions and the shared Assignment 2
+// platform code (health check, instance adapter, error handling, date rules).
+// Database calls are stubbed with Sinon, so no MongoDB connection is needed.
 const chai = require('chai');
 const chaiHttp = require('chai-http');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
+const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { EventEmitter } = require('events');
 
@@ -11,6 +13,13 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'unit-test-secret';
 
 const User = require('../models/User');
 const Plan = require('../models/Plan');
+const Membership = require('../models/Membership');
+const { registerUser, loginUser, getProfile, updateUserProfile } = require('../controllers/authController');
+const { getPlans, updatePlan, deletePlan } = require('../controllers/planController');
+const {
+  getMyMemberships, getAllMemberships, cancelMembership, reviewMembership,
+} = require('../controllers/membershipController');
+const { protect } = require('../middleware/authMiddleware');
 const { notFound, errorHandler } = require('../middleware/errorHandler');
 const { AppError } = require('../errors/AppError');
 const { validateRegister, validatePlan, validateMembershipRequest, addMonths } = require('../utils/validation');
@@ -18,6 +27,7 @@ const {
   daysFromToday, calendarDate, gymToday, startOfGymDay, startOfGymMonth,
 } = require('../utils/dates');
 const { getHealth } = require('../controllers/healthController');
+const connectDB = require('../config/db');
 const { InstanceInfo, Ec2MetadataAdapter, LocalHostAdapter, instanceInfo } = require('../services/instance/InstanceInfo');
 const app = require('../server');
 
@@ -29,6 +39,159 @@ const tokenFor = (user) => jwt.sign({ id: String(user._id), role: user.role }, p
 const stubLoggedInUser = (user) => sinon.stub(User, 'findById').returns({ select: sinon.stub().resolves(user) });
 
 afterEach(() => sinon.restore());
+
+describe('FR-01 Accounts (authController)', () => {
+  it('registers a member (201) and never takes the role from the request', async () => {
+    sinon.stub(User, 'findOne').resolves(null);
+    const create = sinon.stub(User, 'create').callsFake(async (d) => ({ id: 'u1', role: 'member', ...d }));
+    const res = mockRes();
+    await registerUser({ body: { name: 'Ana', email: 'ana@x.com', password: 'longpassword', role: 'admin' } }, res);
+    expect(res.status.calledWith(201)).to.be.true;
+    expect(create.firstCall.args[0]).to.not.have.property('role');
+    expect(res.json.firstCall.args[0]).to.include({ role: 'member' }).and.have.property('token');
+  });
+
+  it('refuses invalid registration details (400) without touching the database', async () => {
+    const findOne = sinon.stub(User, 'findOne');
+    const res = mockRes();
+    await registerUser({ body: { name: '', email: 'bad', password: 'short' } }, res);
+    expect(res.status.calledWith(400)).to.be.true;
+    expect(res.json.firstCall.args[0].errors).to.have.length(3);
+    expect(findOne.called).to.be.false;
+  });
+
+  it('refuses an email that is already registered (400)', async () => {
+    sinon.stub(User, 'findOne').resolves({ _id: id() });
+    const res = mockRes();
+    await registerUser({ body: { name: 'Ana', email: 'ana@x.com', password: 'longpassword' } }, res);
+    expect(res.status.calledWith(400)).to.be.true;
+  });
+
+  it('returns 500 if the database fails during registration', async () => {
+    sinon.stub(User, 'findOne').rejects(new Error('DB down'));
+    const res = mockRes();
+    await registerUser({ body: { name: 'Ana', email: 'ana@x.com', password: 'longpassword' } }, res);
+    expect(res.status.calledWith(500)).to.be.true;
+  });
+
+  it('logs in with the right password (200) and returns a token and role', async () => {
+    sinon.stub(User, 'findOne').resolves({ id: 'u1', name: 'Ana', email: 'ana@x.com', role: 'member', password: 'hash' });
+    sinon.stub(bcrypt, 'compare').resolves(true);
+    const res = mockRes();
+    await loginUser({ body: { email: 'ANA@x.com', password: 'longpassword' } }, res);
+    const body = res.json.firstCall.args[0];
+    expect(body.role).to.equal('member');
+    expect(jwt.verify(body.token, process.env.JWT_SECRET).id).to.equal('u1');
+  });
+
+  it('refuses a wrong password or unknown email with the same 401 message', async () => {
+    const findOne = sinon.stub(User, 'findOne');
+    findOne.onFirstCall().resolves({ password: 'hash' });
+    findOne.onSecondCall().resolves(null);
+    sinon.stub(bcrypt, 'compare').resolves(false);
+    const wrongPassword = mockRes();
+    const unknownEmail = mockRes();
+    await loginUser({ body: { email: 'a@x.com', password: 'nope' } }, wrongPassword);
+    await loginUser({ body: { email: 'b@x.com', password: 'nope' } }, unknownEmail);
+    expect(wrongPassword.status.calledWith(401)).to.be.true;
+    expect(unknownEmail.status.calledWith(401)).to.be.true;
+    expect(wrongPassword.json.firstCall.args[0]).to.deep.equal(unknownEmail.json.firstCall.args[0]);
+  });
+
+  it('requires both email and password to log in (400)', async () => {
+    const res = mockRes();
+    await loginUser({ body: { email: 'a@x.com' } }, res);
+    expect(res.status.calledWith(400)).to.be.true;
+  });
+
+  it('returns 500 if the database fails during login', async () => {
+    sinon.stub(User, 'findOne').rejects(new Error('DB down'));
+    const res = mockRes();
+    await loginUser({ body: { email: 'a@x.com', password: 'longpassword' } }, res);
+    expect(res.status.calledWith(500)).to.be.true;
+  });
+
+  it('returns the profile without the password (200)', async () => {
+    sinon.stub(User, 'findById').resolves({ name: 'Ana', email: 'a@x.com', role: 'member', phone: '0400 000 000', password: 'hash' });
+    const res = mockRes();
+    await getProfile({ user: { id: 'u1' } }, res);
+    expect(res.status.calledWith(200)).to.be.true;
+    expect(res.json.firstCall.args[0]).to.not.have.property('password');
+  });
+
+  it('returns 404 for a deleted account and 500 on a database error', async () => {
+    const findById = sinon.stub(User, 'findById');
+    findById.onFirstCall().resolves(null);
+    findById.onSecondCall().rejects(new Error('DB down'));
+    const missing = mockRes();
+    const broken = mockRes();
+    await getProfile({ user: { id: 'u1' } }, missing);
+    await getProfile({ user: { id: 'u1' } }, broken);
+    expect(missing.status.calledWith(404)).to.be.true;
+    expect(broken.status.calledWith(500)).to.be.true;
+  });
+
+  it('updates phone and address (200) and refuses an invalid phone (400)', async () => {
+    const user = { id: 'u1', name: 'Ana', email: 'a@x.com', role: 'member' };
+    user.save = sinon.stub().callsFake(async () => user);
+    sinon.stub(User, 'findById').resolves(user);
+    const ok = mockRes();
+    await updateUserProfile({ user: { id: 'u1' }, body: { phone: '0400 123 456', address: '1 Gym St' } }, ok);
+    expect(ok.json.firstCall.args[0]).to.include({ phone: '0400 123 456', address: '1 Gym St' });
+    const bad = mockRes();
+    await updateUserProfile({ user: { id: 'u1' }, body: { phone: 'call me' } }, bad);
+    expect(bad.status.calledWith(400)).to.be.true;
+  });
+
+  it('returns 404 when updating a deleted account and 500 on a save error', async () => {
+    const findById = sinon.stub(User, 'findById');
+    findById.onFirstCall().resolves(null);
+    findById.onSecondCall().resolves({ save: sinon.stub().rejects(new Error('DB down')) });
+    const missing = mockRes();
+    const broken = mockRes();
+    await updateUserProfile({ user: { id: 'u1' }, body: {} }, missing);
+    await updateUserProfile({ user: { id: 'u1' }, body: { name: 'New' } }, broken);
+    expect(missing.status.calledWith(404)).to.be.true;
+    expect(broken.status.calledWith(500)).to.be.true;
+  });
+});
+
+describe('FR-02, NFR-01 Authentication middleware (protect)', () => {
+  it('refuses a request without a Bearer token (401)', async () => {
+    const res = mockRes();
+    const next = sinon.spy();
+    await protect({ headers: {} }, res, next);
+    await protect({ headers: { authorization: 'Basic abc' } }, res, next);
+    expect(res.status.alwaysCalledWith(401)).to.be.true;
+    expect(next.called).to.be.false;
+  });
+
+  it('refuses a token signed with another secret (401)', async () => {
+    const res = mockRes();
+    const next = sinon.spy();
+    const forged = jwt.sign({ id: 'u1', role: 'admin' }, 'not-the-server-secret');
+    await protect({ headers: { authorization: `Bearer ${forged}` } }, res, next);
+    expect(res.status.calledWith(401)).to.be.true;
+    expect(next.called).to.be.false;
+  });
+
+  it('refuses a valid token whose user no longer exists (401)', async () => {
+    stubLoggedInUser(null);
+    const res = mockRes();
+    await protect({ headers: { authorization: `Bearer ${tokenFor({ _id: id(), role: 'member' })}` } }, res, sinon.spy());
+    expect(res.status.calledWith(401)).to.be.true;
+  });
+
+  it('attaches the user and calls next() for a valid token', async () => {
+    const user = { _id: id(), role: 'member' };
+    stubLoggedInUser(user);
+    const req = { headers: { authorization: `Bearer ${tokenFor(user)}` } };
+    const next = sinon.spy();
+    await protect(req, mockRes(), next);
+    expect(next.calledOnce).to.be.true;
+    expect(req.user).to.equal(user);
+  });
+});
 
 describe('FR-08 Validation boundaries (equivalence classes and boundary values)', () => {
   const now = new Date('2026-12-01T09:00:00+10:00'); // 1 December in Brisbane
@@ -88,6 +251,130 @@ describe('FR-08 Validation boundaries (equivalence classes and boundary values)'
   });
 });
 
+describe('FR-03, FR-04 Plan controller (remaining functions)', () => {
+  it('shows admins every plan, including inactive ones', async () => {
+    const sort = sinon.stub().resolves([]);
+    const find = sinon.stub(Plan, 'find').returns({ sort });
+    await getPlans({ user: { role: 'admin' } }, mockRes());
+    expect(find.calledWith({})).to.be.true;
+  });
+
+  it('returns 500 if plans cannot be loaded', async () => {
+    sinon.stub(Plan, 'find').returns({ sort: sinon.stub().rejects(new Error('DB down')) });
+    const res = mockRes();
+    await getPlans({ user: { role: 'member' } }, res);
+    expect(res.status.calledWith(500)).to.be.true;
+  });
+
+  it('updates only the fields that were sent (200)', async () => {
+    const plan = { name: 'Monthly', price: 59 };
+    plan.save = sinon.stub().callsFake(async () => plan);
+    sinon.stub(Plan, 'findById').resolves(plan);
+    const res = mockRes();
+    await updatePlan({ params: { id: 'p1' }, body: { price: 65, isActive: false } }, res);
+    expect(plan).to.include({ name: 'Monthly', price: 65, isActive: false });
+    expect(res.json.calledWith(plan)).to.be.true;
+  });
+
+  it('returns 404 when updating or deleting a plan that does not exist', async () => {
+    sinon.stub(Plan, 'findById').resolves(null);
+    const upd = mockRes();
+    const del = mockRes();
+    await updatePlan({ params: { id: 'p1' }, body: { price: 10 } }, upd);
+    await deletePlan({ params: { id: 'p1' } }, del);
+    expect(upd.status.calledWith(404)).to.be.true;
+    expect(del.status.calledWith(404)).to.be.true;
+  });
+
+  it('deletes a plan that has no open memberships', async () => {
+    const deleteOne = sinon.stub().resolves();
+    sinon.stub(Plan, 'findById').resolves({ _id: id(), deleteOne });
+    sinon.stub(Membership, 'countDocuments').resolves(0);
+    const res = mockRes();
+    await deletePlan({ params: { id: 'p1' } }, res);
+    expect(deleteOne.calledOnce).to.be.true;
+    expect(res.json.firstCall.args[0].message).to.equal('Plan deleted');
+  });
+});
+
+describe('FR-06, FR-07 Membership controller (remaining functions)', () => {
+  it("lists only the logged-in member's memberships, newest first", async () => {
+    const sort = sinon.stub().resolves([]);
+    const populate = sinon.stub().returns({ sort });
+    const find = sinon.stub(Membership, 'find').returns({ populate });
+    const memberId = id();
+    await getMyMemberships({ user: { id: memberId } }, mockRes());
+    expect(find.calledWith({ member: memberId })).to.be.true;
+    expect(sort.calledWith({ createdAt: -1 })).to.be.true;
+  });
+
+  it('lets admins filter all requests by status', async () => {
+    const chain = { populate: sinon.stub().returnsThis(), sort: sinon.stub().resolves([]) };
+    const find = sinon.stub(Membership, 'find').returns(chain);
+    await getAllMemberships({ query: { status: 'pending' } }, mockRes());
+    await getAllMemberships({ query: {} }, mockRes());
+    expect(find.firstCall.args[0]).to.deep.equal({ status: 'pending' });
+    expect(find.secondCall.args[0]).to.deep.equal({});
+  });
+
+  it('returns 500 when memberships cannot be loaded', async () => {
+    sinon.stub(Membership, 'find').throws(new Error('DB down'));
+    const mine = mockRes();
+    const all = mockRes();
+    await getMyMemberships({ user: { id: id() } }, mine);
+    await getAllMemberships({ query: {} }, all);
+    expect(mine.status.calledWith(500)).to.be.true;
+    expect(all.status.calledWith(500)).to.be.true;
+  });
+
+  it('cancels the member’s own pending membership', async () => {
+    const memberId = id();
+    const m = { member: memberId, status: 'pending', save: sinon.stub().resolves() };
+    m.populate = sinon.stub().resolves(m);
+    sinon.stub(Membership, 'findById').resolves(m);
+    const res = mockRes();
+    await cancelMembership({ params: { id: 'm1' }, user: { id: memberId } }, res);
+    expect(m.status).to.equal('cancelled');
+    expect(m.save.calledOnce).to.be.true;
+  });
+
+  it('refuses to cancel a missing (404) or already rejected (400) membership', async () => {
+    const memberId = id();
+    const findById = sinon.stub(Membership, 'findById');
+    findById.onFirstCall().resolves(null);
+    findById.onSecondCall().resolves({ member: memberId, status: 'rejected' });
+    const missing = mockRes();
+    const rejected = mockRes();
+    await cancelMembership({ params: { id: 'm1' }, user: { id: memberId } }, missing);
+    await cancelMembership({ params: { id: 'm1' }, user: { id: memberId } }, rejected);
+    expect(missing.status.calledWith(404)).to.be.true;
+    expect(rejected.status.calledWith(400)).to.be.true;
+  });
+
+  it('rejects a pending request with the reason saved as the admin note', async () => {
+    const m = { status: 'pending', plan: { durationMonths: 1 }, save: sinon.stub().resolves() };
+    sinon.stub(Membership, 'findById').returns({ populate: sinon.stub().resolves(m) });
+    await reviewMembership({ params: { id: 'm1' }, body: { decision: 'reject', adminNote: 'Card expired' } }, mockRes());
+    expect(m).to.include({ status: 'rejected', adminNote: 'Card expired' });
+    expect(m.endDate).to.be.undefined;
+  });
+
+  it('refuses an unknown decision (400), a missing request (404) and a request that is not pending (400)', async () => {
+    const findById = sinon.stub(Membership, 'findById');
+    findById.onFirstCall().returns({ populate: sinon.stub().resolves(null) });
+    findById.onSecondCall().returns({ populate: sinon.stub().resolves({ status: 'active' }) });
+    const badDecision = mockRes();
+    const missing = mockRes();
+    const notPending = mockRes();
+    await reviewMembership({ params: { id: 'm1' }, body: { decision: 'maybe' } }, badDecision);
+    await reviewMembership({ params: { id: 'm1' }, body: { decision: 'approve' } }, missing);
+    await reviewMembership({ params: { id: 'm1' }, body: { decision: 'approve' } }, notPending);
+    expect(badDecision.status.calledWith(400)).to.be.true;
+    expect(missing.status.calledWith(404)).to.be.true;
+    expect(notPending.status.calledWith(400)).to.be.true;
+  });
+});
+
 describe('NFR-03 Health check and instance adapter (Adapter pattern)', () => {
   const fakeImds = (answers) => (options, onResponse) => {
     const req = new EventEmitter();
@@ -130,6 +417,24 @@ describe('NFR-03 Health check and instance adapter (Adapter pattern)', () => {
     await getHealth({}, res);
     expect(res.json.firstCall.args[0]).to.include({ status: 'ok' });
     expect(res.json.firstCall.args[0].instance.instanceId).to.equal('i-0abc123');
+  });
+});
+
+describe('NFR-03 Database connection (config/db.js)', () => {
+  it('connects with the MONGO_URI from the environment', async () => {
+    const connect = sinon.stub(mongoose, 'connect').resolves();
+    sinon.stub(console, 'log');
+    process.env.MONGO_URI = 'mongodb://example/test';
+    await connectDB();
+    expect(connect.calledOnceWith('mongodb://example/test')).to.be.true;
+  });
+
+  it('stops the server process if the database cannot be reached', async () => {
+    sinon.stub(mongoose, 'connect').rejects(new Error('bad credentials'));
+    sinon.stub(console, 'error');
+    const exit = sinon.stub(process, 'exit');
+    await connectDB();
+    expect(exit.calledOnceWith(1)).to.be.true;
   });
 });
 
