@@ -5,6 +5,7 @@ const chaiHttp = require('chai-http');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
+const { EventEmitter } = require('events');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'unit-test-secret';
 
@@ -16,6 +17,8 @@ const { validateRegister, validatePlan, validateMembershipRequest, addMonths } =
 const {
   daysFromToday, calendarDate, gymToday, startOfGymDay, startOfGymMonth,
 } = require('../utils/dates');
+const { getHealth } = require('../controllers/healthController');
+const { InstanceInfo, Ec2MetadataAdapter, LocalHostAdapter, instanceInfo } = require('../services/instance/InstanceInfo');
 const app = require('../server');
 
 chai.use(chaiHttp);
@@ -85,6 +88,51 @@ describe('FR-08 Validation boundaries (equivalence classes and boundary values)'
   });
 });
 
+describe('NFR-03 Health check and instance adapter (Adapter pattern)', () => {
+  const fakeImds = (answers) => (options, onResponse) => {
+    const req = new EventEmitter();
+    req.end = () => {
+      const res = new EventEmitter();
+      res.statusCode = answers[options.path] ? 200 : 404;
+      onResponse(res);
+      res.emit('data', answers[options.path] || '');
+      res.emit('end');
+    };
+    req.destroy = (err) => req.emit('error', err);
+    return req;
+  };
+
+  it('reads the instance ID and Availability Zone through the IMDSv2 token flow', async () => {
+    const adapter = new Ec2MetadataAdapter({
+      request: fakeImds({
+        '/latest/api/token': 'token-123',
+        '/latest/meta-data/instance-id': 'i-0abc123',
+        '/latest/meta-data/placement/availability-zone': 'ap-southeast-2a',
+      }),
+    });
+    const info = await adapter.getInfo();
+    expect(info).to.include({ instanceId: 'i-0abc123', availabilityZone: 'ap-southeast-2a', source: 'ec2-metadata' });
+  });
+
+  it('falls back to the local adapter off EC2 and remembers the answer', async () => {
+    const failing = { getInfo: sinon.stub().rejects(new Error('no IMDS')) };
+    const local = new LocalHostAdapter();
+    const spy = sinon.spy(local, 'getInfo');
+    const info = new InstanceInfo([failing, local]);
+    expect((await info.get()).source).to.equal('local');
+    await info.get();
+    expect(spy.calledOnce).to.be.true;
+  });
+
+  it('returns status ok with the instance details', async () => {
+    sinon.stub(instanceInfo, 'get').resolves({ instanceId: 'i-0abc123', availabilityZone: 'ap-southeast-2a' });
+    const res = mockRes();
+    await getHealth({}, res);
+    expect(res.json.firstCall.args[0]).to.include({ status: 'ok' });
+    expect(res.json.firstCall.args[0].instance.instanceId).to.equal('i-0abc123');
+  });
+});
+
 describe('NFR-01 Error handling (errorHandler middleware)', () => {
   it('keeps the status code and message of an expected AppError', () => {
     const res = mockRes();
@@ -109,6 +157,13 @@ describe('NFR-01 Error handling (errorHandler middleware)', () => {
 });
 
 describe('FR-02 Route wiring (HTTP requests to the Express app)', () => {
+  it('GET /api/health answers 200 without logging in', async () => {
+    sinon.stub(instanceInfo, 'get').resolves({ instanceId: 'local' });
+    const res = await chai.request(app).get('/api/health');
+    expect(res).to.have.status(200);
+    expect(res.body.status).to.equal('ok');
+  });
+
   it('refuses an admin route without a token (401) and for a member (403)', async () => {
     const member = { _id: id(), role: 'member' };
     stubLoggedInUser(member);
