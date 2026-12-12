@@ -1,5 +1,6 @@
 // Small, dependency-free validators. Each returns an array of error strings
 // (empty array = valid) so the API can return all problems at once.
+const { OBJECT_ID } = require('../middleware/validateId');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -38,6 +39,7 @@ const validatePlan = (body = {}, partial = false) => {
 const validateMembershipRequest = ({ planId, startDate } = {}, now = new Date()) => {
   const errors = [];
   if (!planId) errors.push('Please choose a plan');
+  else if (!OBJECT_ID.test(String(planId))) errors.push('The chosen plan is not valid');
   if (!startDate) {
     errors.push('Start date is required');
   } else {
