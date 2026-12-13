@@ -1,6 +1,7 @@
 const Plan = require('../models/Plan');
 const Membership = require('../models/Membership');
 const { validatePlan } = require('../utils/validation');
+const { priceCalculator, PricingError } = require('../services/pricing/PriceCalculator');
 
 // GET /api/plans  — members see active plans only; admins see all.
 const getPlans = async (req, res) => {
@@ -74,4 +75,20 @@ const deletePlan = async (req, res) => {
   }
 };
 
-module.exports = { getPlans, createPlan, updatePlan, deletePlan };
+// GET /api/plans/price-types  — list for the join form (FR-10)
+const getPriceTypes = (req, res) => res.json(priceCalculator.priceTypes());
+
+// GET /api/plans/:id/quote?priceType=student&promoCode=WELCOME10  (FR-10)
+const getQuote = async (req, res) => {
+  try {
+    const plan = await Plan.findById(req.params.id);
+    if (!plan || !plan.isActive) return res.status(404).json({ message: 'Plan not found or no longer available' });
+    const quote = priceCalculator.quote(plan, req.query.priceType, req.query.promoCode);
+    return res.json(quote);
+  } catch (error) {
+    if (error instanceof PricingError) return res.status(400).json(error.toJSON());
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+module.exports = { getPlans, createPlan, updatePlan, deletePlan, getPriceTypes, getQuote };
