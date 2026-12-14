@@ -14,6 +14,11 @@ class PricingStrategy {
     return 0;
   }
 
+  // student and senior override this, they need card number and no promo code
+  isConcession() {
+    return false;
+  }
+
   apply(price) {
     return roundPrice((price * (100 - this.discountPercent())) / 100);
   }
@@ -34,6 +39,10 @@ class StudentPricing extends PricingStrategy {
   discountPercent() {
     return 20;
   }
+
+  isConcession() {
+    return true;
+  }
 }
 
 class SeniorPricing extends PricingStrategy {
@@ -43,6 +52,10 @@ class SeniorPricing extends PricingStrategy {
 
   discountPercent() {
     return 25;
+  }
+
+  isConcession() {
+    return true;
   }
 }
 

@@ -45,10 +45,13 @@ class PriceCalculator {
     return promo;
   }
 
-  // concession first, then promo code
+  // promo code only for standard price, no 2 discount together
   quote(plan, priceType, promoCode, now = new Date()) {
     const strategy = this.findStrategy(priceType);
     const promo = this.findPromo(promoCode, now);
+    if (promo && strategy.isConcession()) {
+      throw new PricingError('Promo code cannot be used with student or senior price', 'PROMO_WITH_CONCESSION');
+    }
     let finalPrice = strategy.apply(plan.price);
     if (promo && promo.type === 'percent') finalPrice = roundPrice((finalPrice * (100 - promo.value)) / 100);
     if (promo && promo.type === 'amount') finalPrice = roundPrice(finalPrice - promo.value);
