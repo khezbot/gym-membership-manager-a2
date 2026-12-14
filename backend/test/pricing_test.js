@@ -1,11 +1,13 @@
-// WP2 tests: FR-10 concession price and promo code
+// WP2 tests: FR-10 concession price and promo code, NFR-06 price safety
 const chai = require('chai');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
 const Plan = require('../models/Plan');
+const Membership = require('../models/Membership');
 const { PricingStrategy, StandardPricing, StudentPricing, SeniorPricing } = require('../services/pricing/PricingStrategy');
 const { PriceCalculator, PricingError, priceCalculator } = require('../services/pricing/PriceCalculator');
 const { getPriceTypes, getQuote } = require('../controllers/planController');
+const { requestMembership } = require('../controllers/membershipController');
 
 const { expect } = chai;
 const id = () => new mongoose.Types.ObjectId();
@@ -128,5 +130,49 @@ describe('FR-10 Quote endpoints (GMA-21)', () => {
     await getQuote({ params: { id: id() }, query: { promoCode: 'SPRING25' } }, res);
     expect(res.status.calledWith(400)).to.be.true;
     expect(res.json.firstCall.args[0].code).to.equal('EXPIRED_PROMO_CODE');
+  });
+});
+
+describe('NFR-06 Price safety (GMA-24)', () => {
+  // 2 days ahead so start date is never in the past in any time zone
+  const startDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA');
+
+  const sendRequest = async (body) => {
+    sinon.stub(Plan, 'findById').resolves({ _id: id(), price: 59, isActive: true });
+    sinon.stub(Membership, 'findOne').resolves(null);
+    const create = sinon.stub(Membership, 'create').resolves({ populate: sinon.stub().resolvesThis() });
+    const res = mockRes();
+    await requestMembership({ user: { id: id() }, body: { planId: String(id()), startDate, ...body } }, res);
+    return { res, create };
+  };
+
+  it('rounds the price to the nearest cent', () => {
+    expect(new SeniorPricing().apply(33.33)).to.equal(25);
+    expect(new StudentPricing().apply(19.99)).to.equal(15.99);
+    expect(new SeniorPricing().apply(49.95)).to.equal(37.46);
+  });
+
+  it('never goes below $0.00: FRIEND20 on a $15 plan is $0.00', () => {
+    expect(priceCalculator.quote({ price: 15 }, 'standard', 'FRIEND20', NOW).finalPrice).to.equal(0);
+  });
+
+  it('ignores the price sent by browser and saves the server price', async () => {
+    const { res, create } = await sendRequest({ priceType: 'student', cardNumber: 'n12345678', finalPrice: 1, basePrice: 1 });
+    expect(res.status.calledWith(201)).to.be.true;
+    expect(create.firstCall.args[0]).to.include({ priceType: 'student', cardNumber: 'n12345678', basePrice: 59, finalPrice: 47.2 });
+  });
+
+  it('refuses a wrong card number and saves nothing (400)', async () => {
+    const { res, create } = await sendRequest({ priceType: 'senior', cardNumber: 'n12345678' });
+    expect(res.status.calledWith(400)).to.be.true;
+    expect(res.json.firstCall.args[0].code).to.equal('INVALID_CARD_NUMBER');
+    expect(create.called).to.be.false;
+  });
+
+  it('refuses promo code with student price and saves nothing (400)', async () => {
+    const { res, create } = await sendRequest({ priceType: 'student', cardNumber: 'n12345678', promoCode: 'WELCOME10' });
+    expect(res.status.calledWith(400)).to.be.true;
+    expect(res.json.firstCall.args[0].code).to.equal('PROMO_WITH_CONCESSION');
+    expect(create.called).to.be.false;
   });
 });
