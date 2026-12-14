@@ -13,6 +13,12 @@ const membershipSchema = new mongoose.Schema(
     endDate: { type: Date }, // set when the request is approved
     status: { type: String, enum: STATUSES, default: 'pending' },
     adminNote: { type: String, trim: true, maxlength: 200 },
+    // price is from server, not from browser (NFR-06)
+    priceType: { type: String, default: 'standard' },
+    promoCode: { type: String },
+    cardNumber: { type: String },
+    basePrice: { type: Number },
+    finalPrice: { type: Number },
   },
   { timestamps: true }
 );

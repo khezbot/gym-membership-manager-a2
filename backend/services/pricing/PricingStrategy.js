@@ -19,6 +19,10 @@ class PricingStrategy {
     return false;
   }
 
+  isValidCard() {
+    return true;
+  }
+
   apply(price) {
     return roundPrice((price * (100 - this.discountPercent())) / 100);
   }
@@ -43,6 +47,11 @@ class StudentPricing extends PricingStrategy {
   isConcession() {
     return true;
   }
+
+  // student number like n12345678 or n123456789
+  isValidCard(card) {
+    return /^n\d{8,9}$/i.test(card);
+  }
 }
 
 class SeniorPricing extends PricingStrategy {
@@ -56,6 +65,11 @@ class SeniorPricing extends PricingStrategy {
 
   isConcession() {
     return true;
+  }
+
+  // seniors card is 7 or 8 digits
+  isValidCard(card) {
+    return /^\d{7,8}$/.test(card);
   }
 }
 

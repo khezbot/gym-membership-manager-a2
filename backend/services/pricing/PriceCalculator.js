@@ -45,6 +45,17 @@ class PriceCalculator {
     return promo;
   }
 
+  // student and senior must give card number, standard save no card
+  checkCard(priceType, cardNumber) {
+    const strategy = this.findStrategy(priceType);
+    if (!strategy.isConcession()) return null;
+    const card = String(cardNumber || '').trim();
+    if (!strategy.isValidCard(card)) {
+      throw new PricingError(`Please give a valid card number for ${strategy.key} price`, 'INVALID_CARD_NUMBER');
+    }
+    return card;
+  }
+
   // promo code only for standard price, no 2 discount together
   quote(plan, priceType, promoCode, now = new Date()) {
     const strategy = this.findStrategy(priceType);
