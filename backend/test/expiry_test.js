@@ -7,6 +7,7 @@ const Membership = require('../models/Membership');
 const { expireOverdue } = require('../services/expiry/expireOverdue');
 const { ExpiryScheduler } = require('../services/expiry/ExpiryScheduler');
 const { requestMembership, cancelMembership, runExpiryCheck } = require('../controllers/membershipController');
+const { calendarDate } = require('../utils/dates');
 
 const { expect } = chai;
 const id = () => new mongoose.Types.ObjectId();
@@ -50,7 +51,7 @@ describe('FR-09 Membership expiry (expireOverdue)', () => {
     const doc = { status: 'pending', populate: sinon.stub().resolvesThis() };
     sinon.stub(Membership, 'create').resolves(doc);
     const res = mockRes();
-    await requestMembership({ user: { id: id() }, body: { planId: id(), startDate: new Date().toLocaleDateString('en-CA') } }, res);
+    await requestMembership({ user: { id: id() }, body: { planId: id(), startDate: calendarDate() } }, res);
     expect(findOne.firstCall.args[0].status).to.deep.equal({ $in: ['pending', 'active'] });
     expect(res.status.calledWith(201)).to.be.true;
   });
