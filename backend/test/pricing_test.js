@@ -170,7 +170,8 @@ describe('NFR-06 Price safety (GMA-24)', () => {
   });
 
   it('refuses promo code with student price and saves nothing (400)', async () => {
-    const { res, create } = await sendRequest({ priceType: 'student', cardNumber: 'n12345678', promoCode: 'WELCOME10' });
+    sinon.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    const { res, create } = await sendRequest({ priceType: 'student', cardNumber: 'n12345678', promoCode: 'WELCOME10', startDate: '2026-12-17' });
     expect(res.status.calledWith(400)).to.be.true;
     expect(res.json.firstCall.args[0].code).to.equal('PROMO_WITH_CONCESSION');
     expect(create.called).to.be.false;
