@@ -51,7 +51,10 @@ const MyMemberships = () => {
                 <StatusBadge status={m.status} />
               </div>
               <p className="text-sm text-gray-600">
-                {m.plan && `${formatPrice(m.plan.price)} · `}Starts {formatDate(m.startDate)}
+                {m.finalPrice != null
+                  ? `${formatPrice(m.finalPrice)} ${m.priceType} price${m.promoCode ? ` with ${m.promoCode}` : ''} · `
+                  : m.plan && `${formatPrice(m.plan.price)} · `}
+                Starts {formatDate(m.startDate)}
                 {m.endDate && ` · Ends ${formatDate(m.endDate)}`}
               </p>
               {m.status === 'active' && m.endDate && (

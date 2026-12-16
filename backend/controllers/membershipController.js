@@ -2,15 +2,18 @@ const Membership = require('../models/Membership');
 const Plan = require('../models/Plan');
 const { validateMembershipRequest, addMonths } = require('../utils/validation');
 const { ExpiryScheduler } = require('../services/expiry/ExpiryScheduler');
+const { priceCalculator, PricingError } = require('../services/pricing/PriceCalculator');
 
 // POST /api/memberships  (member) — request to join a plan
 const requestMembership = async (req, res) => {
   const errors = validateMembershipRequest(req.body);
   if (errors.length) return res.status(400).json({ message: errors[0], errors });
   try {
-    const { planId, startDate } = req.body;
+    const { planId, startDate, priceType, promoCode, cardNumber } = req.body;
     const plan = await Plan.findById(planId);
     if (!plan || !plan.isActive) return res.status(404).json({ message: 'Plan not found or no longer available' });
+    const price = priceCalculator.quote(plan, priceType, promoCode);
+    const card = priceCalculator.checkCard(priceType, cardNumber);
 
     // One open membership per member at a time.
     const open = await Membership.findOne({ member: req.user.id, status: { $in: ['pending', 'active'] } });
@@ -18,9 +21,19 @@ const requestMembership = async (req, res) => {
       return res.status(409).json({ message: `You already have a ${open.status} membership. Cancel it before joining another plan.` });
     }
 
-    const membership = await Membership.create({ member: req.user.id, plan: plan._id, startDate });
+    const membership = await Membership.create({
+      member: req.user.id,
+      plan: plan._id,
+      startDate,
+      priceType: price.priceType,
+      promoCode: price.promoCode,
+      cardNumber: card,
+      basePrice: price.basePrice,
+      finalPrice: price.finalPrice,
+    });
     return res.status(201).json(await membership.populate('plan'));
   } catch (error) {
+    if (error instanceof PricingError) return res.status(400).json(error.toJSON());
     return res.status(500).json({ message: error.message });
   }
 };

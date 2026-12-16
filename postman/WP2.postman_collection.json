@@ -1,0 +1,528 @@
+{
+  "info": {
+    "name": "GMA WP2 Concession pricing",
+    "description": "WP2 API test for FR-10 (price type, promo code) and NFR-06 (price from server). Run the whole collection in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5001"
+    },
+    {
+      "key": "testPassword",
+      "value": "Wp2-test-pass-1"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "planId",
+      "value": ""
+    },
+    {
+      "key": "planPrice",
+      "value": ""
+    },
+    {
+      "key": "startDate",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0 Setup",
+      "item": [
+        {
+          "name": "Register new test member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 created', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('token', pm.response.json().token);",
+                  "// 2 days ahead so start date is ok in any time zone",
+                  "const d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);",
+                  "pm.collectionVariables.set('startDate', d.toISOString().slice(0, 10));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"WP2 Test\",\n  \"email\": \"wp2test{{$timestamp}}{{$randomInt}}@example.com\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Get plans and keep the first one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const plan = pm.response.json()[0];",
+                  "pm.collectionVariables.set('planId', plan._id);",
+                  "pm.collectionVariables.set('planPrice', plan.price);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans"
+          }
+        }
+      ]
+    },
+    {
+      "name": "FR-10 Price type and promo code",
+      "item": [
+        {
+          "name": "01 FR-10 Get price types",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('has standard, student and senior', () => {",
+                  "  const keys = pm.response.json().map((t) => t.key);",
+                  "  pm.expect(keys).to.eql(['standard', 'student', 'senior']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/price-types"
+          }
+        },
+        {
+          "name": "02 FR-10 Quote Standard price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const price = Number(pm.collectionVariables.get('planPrice'));",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('full price', () => pm.expect(pm.response.json().finalPrice).to.equal(Math.round(price * 100) / 100));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=standard"
+          }
+        },
+        {
+          "name": "03 FR-10 Quote Student price (20% off)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const price = Number(pm.collectionVariables.get('planPrice'));",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('20% off', () => pm.expect(pm.response.json().finalPrice).to.equal(Math.round(price * 80) / 100));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=student"
+          }
+        },
+        {
+          "name": "04 FR-10 Quote Senior price (25% off)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const price = Number(pm.collectionVariables.get('planPrice'));",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('25% off', () => pm.expect(pm.response.json().finalPrice).to.equal(Math.round(price * 75) / 100));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=senior"
+          }
+        },
+        {
+          "name": "05 FR-10 Quote Standard with promo code welcome10",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const price = Number(pm.collectionVariables.get('planPrice'));",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('10% off', () => pm.expect(pm.response.json().finalPrice).to.equal(Math.round(price * 90) / 100));",
+                  "pm.test('code saved in capital', () => pm.expect(pm.response.json().promoCode).to.equal('WELCOME10'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=standard&promoCode=welcome10"
+          }
+        },
+        {
+          "name": "06 FR-10 Wrong promo code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 INVALID_PROMO_CODE', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('INVALID_PROMO_CODE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=standard&promoCode=FREEGYM"
+          }
+        },
+        {
+          "name": "07 FR-10 Ended promo code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 EXPIRED_PROMO_CODE', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('EXPIRED_PROMO_CODE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=standard&promoCode=SPRING25"
+          }
+        },
+        {
+          "name": "08 FR-10 Promo code with Student price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 PROMO_WITH_CONCESSION', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('PROMO_WITH_CONCESSION');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=student&promoCode=WELCOME10"
+          }
+        },
+        {
+          "name": "09 FR-10 Unknown price type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 UNKNOWN_PRICE_TYPE', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('UNKNOWN_PRICE_TYPE');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=vip"
+          }
+        },
+        {
+          "name": "10 FR-10 Quote without login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 not authorized', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/{{planId}}/quote?priceType=standard",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "11 FR-10 Quote for plan not found",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 not found', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/plans/000000000000000000000000/quote?priceType=standard"
+          }
+        }
+      ]
+    },
+    {
+      "name": "NFR-06 Price safety",
+      "item": [
+        {
+          "name": "12 NFR-06 Join Student without card number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 INVALID_CARD_NUMBER', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('INVALID_CARD_NUMBER');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/memberships",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"planId\": \"{{planId}}\",\n  \"startDate\": \"{{startDate}}\",\n  \"priceType\": \"student\"\n}"
+            }
+          }
+        },
+        {
+          "name": "13 NFR-06 Join Senior with student card number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 INVALID_CARD_NUMBER', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('INVALID_CARD_NUMBER');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/memberships",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"planId\": \"{{planId}}\",\n  \"startDate\": \"{{startDate}}\",\n  \"priceType\": \"senior\",\n  \"cardNumber\": \"n12345678\"\n}"
+            }
+          }
+        },
+        {
+          "name": "14 NFR-06 Join Student with promo code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 PROMO_WITH_CONCESSION', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('PROMO_WITH_CONCESSION');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/memberships",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"planId\": \"{{planId}}\",\n  \"startDate\": \"{{startDate}}\",\n  \"priceType\": \"student\",\n  \"cardNumber\": \"n12345678\",\n  \"promoCode\": \"WELCOME10\"\n}"
+            }
+          }
+        },
+        {
+          "name": "15 NFR-06 Nothing saved after refused join",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('no membership saved', () => pm.expect(pm.response.json().length).to.equal(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/memberships/mine"
+          }
+        },
+        {
+          "name": "16 NFR-06 Join Student, browser sends fake price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const price = Number(pm.collectionVariables.get('planPrice'));",
+                  "pm.test('201 created', () => pm.response.to.have.status(201));",
+                  "pm.test('server price is saved, not the browser price', () => {",
+                  "  const m = pm.response.json();",
+                  "  pm.expect(m.basePrice).to.equal(price);",
+                  "  pm.expect(m.finalPrice).to.equal(Math.round(price * 80) / 100);",
+                  "  pm.expect(m.priceType).to.equal('student');",
+                  "  pm.expect(m.cardNumber).to.equal('n12345678');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/memberships",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"planId\": \"{{planId}}\",\n  \"startDate\": \"{{startDate}}\",\n  \"priceType\": \"student\",\n  \"cardNumber\": \"n12345678\",\n  \"basePrice\": 1,\n  \"finalPrice\": 1\n}"
+            }
+          }
+        },
+        {
+          "name": "17 NFR-06 My memberships show server price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const price = Number(pm.collectionVariables.get('planPrice'));",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('one membership with server price', () => {",
+                  "  const list = pm.response.json();",
+                  "  pm.expect(list.length).to.equal(1);",
+                  "  pm.expect(list[0].finalPrice).to.equal(Math.round(price * 80) / 100);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/memberships/mine"
+          }
+        }
+      ]
+    }
+  ]
+}

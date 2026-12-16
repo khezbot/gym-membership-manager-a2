@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import axiosInstance, { errorMessage } from '../../axiosConfig';
-import { Page, Alert, EmptyState, StatusBadge, Button, formatDate } from '../../components/ui';
+import { Page, Alert, EmptyState, StatusBadge, Button, formatDate, formatPrice } from '../../components/ui';
 
 const FILTERS = ['pending', 'active', 'expired', 'rejected', 'cancelled', ''];
 
@@ -73,6 +73,7 @@ const MembershipRequests = () => {
             <tr>
               <th className="p-3">Member</th>
               <th className="p-3">Plan</th>
+              <th className="p-3">Price</th>
               <th className="p-3">Start</th>
               <th className="p-3">Status</th>
               <th className="p-3">Actions</th>
@@ -86,6 +87,12 @@ const MembershipRequests = () => {
                   <div className="text-xs text-gray-500">{m.member && m.member.email}</div>
                 </td>
                 <td className="p-3">{m.plan ? m.plan.name : '—'}</td>
+                <td className="p-3">
+                  {m.finalPrice != null ? formatPrice(m.finalPrice) : '—'}
+                  {m.finalPrice != null && (
+                    <div className="text-xs text-gray-500">{m.priceType}{m.cardNumber && ` · ${m.cardNumber}`}{m.promoCode && ` · ${m.promoCode}`}</div>
+                  )}
+                </td>
                 <td className="p-3">{formatDate(m.startDate)}{m.endDate && <div className="text-xs text-gray-500">to {formatDate(m.endDate)}</div>}</td>
                 <td className="p-3"><StatusBadge status={m.status} /></td>
                 <td className="p-3">
