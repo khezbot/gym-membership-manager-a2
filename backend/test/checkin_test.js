@@ -9,7 +9,10 @@ const {
   CheckInError, CheckInRule, MemberExistsRule, ActiveMembershipRule, OncePerDayRule, isActiveToday,
 } = require('../services/checkin/CheckInRule');
 const { CheckInService } = require('../services/checkin/CheckInService');
-const { checkInMember, getTodaysCheckIns, getMyCheckIns } = require('../controllers/checkinController');
+const { CheckInSummaryFacade } = require('../services/checkin/CheckInSummaryFacade');
+const {
+  checkInMember, getTodaysCheckIns, getMyCheckIns, getCheckInSummary,
+} = require('../controllers/checkinController');
 const { errorHandler } = require('../middleware/errorHandler');
 
 const { expect } = chai;
@@ -247,5 +250,55 @@ describe('FR-12 Check-in endpoints (GMA-31)', () => {
       expect(res.json.firstCall.args[0].code).to.equal('INVALID_DATE');
     }
     expect(find.called).to.equal(false);
+  });
+});
+
+describe('GMA-40 Front-desk KPI summary (Facade pattern)', () => {
+  it('aggregates daily check-ins, membership statuses, and attendance rate behind CheckInSummaryFacade', async () => {
+    const checkInModel = { countDocuments: sinon.stub().resolves(2) };
+    const membershipModel = {
+      countDocuments: sinon.stub().callsFake(async ({ status }) => ({ active: 4, pending: 1, expired: 3 }[status])),
+    };
+    const facade = new CheckInSummaryFacade({ checkInModel, membershipModel });
+    const summary = await facade.getSummary(NOW);
+    expect(checkInModel.countDocuments.firstCall.args[0]).to.deep.equal({ gymDay: '2026-12-17' });
+    expect(summary).to.deep.equal({
+      gymDay: '2026-12-17',
+      checkedInToday: 2,
+      activeMemberships: 4,
+      pendingRequests: 1,
+      expiredMemberships: 3,
+      attendanceRate: 50,
+    });
+  });
+
+  it('returns 0% attendance rate when there are no active memberships', async () => {
+    sinon.stub(CheckIn, 'countDocuments').resolves(0);
+    sinon.stub(Membership, 'countDocuments').resolves(0);
+    const summary = await new CheckInSummaryFacade().getSummary(NOW);
+    expect(summary.attendanceRate).to.equal(0);
+  });
+
+  it('GET /api/checkins/summary returns the aggregated front-desk KPI snapshot', async () => {
+    sinon.stub(CheckIn, 'countDocuments').resolves(1);
+    sinon.stub(Membership, 'countDocuments').callsFake(async ({ status }) => ({ active: 3, pending: 2, expired: 1 }[status]));
+    const res = mockRes();
+    await getCheckInSummary({}, res, sinon.spy());
+    expect(res.json.firstCall.args[0]).to.include({
+      checkedInToday: 1,
+      activeMemberships: 3,
+      pendingRequests: 2,
+      expiredMemberships: 1,
+      attendanceRate: 33,
+    });
+    expect(res.json.firstCall.args[0].gymDay).to.match(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('GET /api/checkins/summary forwards database errors to the error handler', async () => {
+    sinon.stub(CheckIn, 'countDocuments').rejects(new Error('atlas timeout'));
+    sinon.stub(Membership, 'countDocuments').resolves(0);
+    const next = sinon.spy();
+    await getCheckInSummary({}, mockRes(), next);
+    expect(next.firstCall.args[0].message).to.equal('atlas timeout');
   });
 });
