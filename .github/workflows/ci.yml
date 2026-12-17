@@ -1,5 +1,5 @@
 # CI/CD for Gym Membership Manager (IFQ636 Assignment 2)
-#   test   - runs the backend unit tests on every push and pull request to main
+#   test   - runs the backend unit tests and verifies the frontend build on every push and pull request to main
 #   deploy - only after the tests pass on a push to main: builds the app on each
 #            EC2 instance's self-hosted runner and restarts it with pm2,
 #            one instance at a time so the load balancer always has one healthy target
@@ -36,6 +36,14 @@ jobs:
         env:
           JWT_SECRET: ci-only-test-secret # tests stub the database, so no real secrets are needed
         run: npm test
+
+      - name: Install frontend dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Verify frontend production build
+        working-directory: ./frontend
+        run: npm run build
 
   deploy:
     name: Deploy to ${{ matrix.target }}
