@@ -2,7 +2,7 @@
 
 A MERN (MongoDB, Express, React, Node.js) web app that lets gym **members** browse membership plans and request to join one, and lets gym **admins** (staff) manage plans and approve or reject requests. Built for IFQ636 Assignment 1 and extended in Assignment 2 by Mohammad Shayan Khezri Nassab and Ho Ming (Felix) Ho.
 
-- **Live URL:** http://ALB-DNS-NAME/ (an Application Load Balancer in front of two EC2 instances; the shared QUT AWS account stops the instances overnight)
+- **Live URL:** http://gym-alb-865409892.ap-southeast-2.elb.amazonaws.com/ (an Application Load Balancer in front of two EC2 instances; the shared QUT AWS account stops the instances overnight)
 - **Jira:** https://shayanknassab.atlassian.net/jira/software/projects/GMA/boards/4
 - **Postman collections:** [`postman/`](postman/)
 - **Figma (Assignment 1):** https://www.figma.com/design/VlwMWRZee8uhJeuUoBq1sd/Gym-Membership-Manager-2?node-id=1-3 (hi-fi prototype on page "3 Hi-fi"; press ▶ Present and choose Member flow or Admin flow)
