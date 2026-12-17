@@ -1,0 +1,400 @@
+{
+	"info": {
+		"_postman_id": "97815ace-c130-445b-83e5-5711b1fd3218",
+		"name": "GMM A2 – WP1 Membership expiry",
+		"description": "FR-09 and NFR-05 (GMA-7, GMA-8, GMA-13). Before each run: start the backend (npm run dev in backend/), then run npm run seed:demo in a second terminal, and put the admin password and the demo password in adminPassword and demoPassword under Variables (Current value). Then Run collection: all 8 requests should pass. If the backend restarts, run npm run seed:demo again before the next run.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "1 Log in as admin",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200 OK', () => pm.response.to.have.status(200));",
+							"const body = pm.response.json();",
+							"pm.test('is an admin', () => pm.expect(body.role).to.eql('admin'));",
+							"pm.collectionVariables.set('adminToken', body.token);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{baseUrl}}/api/auth/login",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"auth",
+						"login"
+					]
+				},
+				"description": "Put your ADMIN_PASSWORD from backend/.env in adminPassword under Variables (Current value) first.",
+				"auth": {
+					"type": "noauth"
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "2 Log in as Alex (active member)",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200 OK', () => pm.response.to.have.status(200));",
+							"const body = pm.response.json();",
+							"pm.test('is a member', () => pm.expect(body.role).to.eql('member'));",
+							"pm.collectionVariables.set('memberToken', body.token);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{baseUrl}}/api/auth/login",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"auth",
+						"login"
+					]
+				},
+				"auth": {
+					"type": "noauth"
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"email\": \"alex@demo.gym\",\n  \"password\": \"{{demoPassword}}\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "3 Run the expiry check → 1 expired",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200 OK', () => pm.response.to.have.status(200));",
+							"const result = pm.response.json();",
+							"pm.test(\"1 membership expired (Jordan's, which ended 10 days ago)\", () => pm.expect(result.expired).to.eql(1));",
+							"pm.test('the hourly check is running on the server', () => {",
+							"  pm.expect(result.running).to.eql(true);",
+							"  pm.expect(result.intervalMinutes).to.eql(60);",
+							"});"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"url": {
+					"raw": "{{baseUrl}}/api/memberships/expire",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"memberships",
+						"expire"
+					]
+				},
+				"description": "FR-09. Run `npm run seed:demo` in backend/ after starting the backend and just before this run: it resets Jordan to an active membership that ended 10 days ago, so exactly one is overdue.",
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{adminToken}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "4 Run it again → 0 expired",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200 OK', () => pm.response.to.have.status(200));",
+							"pm.test('nothing left to expire, so nothing changes', () => pm.expect(pm.response.json().expired).to.eql(0));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"url": {
+					"raw": "{{baseUrl}}/api/memberships/expire",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"memberships",
+						"expire"
+					]
+				},
+				"description": "NFR-05: the check is safe to run any number of times; a second run finds nothing to change.",
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{adminToken}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "5 Log in as Jordan",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200 OK', () => pm.response.to.have.status(200));",
+							"const body = pm.response.json();",
+							"pm.test('is a member', () => pm.expect(body.role).to.eql('member'));",
+							"pm.collectionVariables.set('jordanToken', body.token);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{baseUrl}}/api/auth/login",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"auth",
+						"login"
+					]
+				},
+				"auth": {
+					"type": "noauth"
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"email\": \"jordan@demo.gym\",\n  \"password\": \"{{demoPassword}}\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "6 Jordan sees his membership as expired",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200 OK', () => pm.response.to.have.status(200));",
+							"const mine = pm.response.json();",
+							"pm.test('his one membership is now expired', () => {",
+							"  pm.expect(mine).to.have.lengthOf(1);",
+							"  pm.expect(mine[0].status).to.eql('expired');",
+							"  pm.expect(mine[0].plan.name).to.eql('Monthly Standard');",
+							"});",
+							"pm.test('its end date has passed', () => pm.expect(new Date(mine[0].endDate) < new Date()).to.eql(true));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{baseUrl}}/api/memberships/mine",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"memberships",
+						"mine"
+					]
+				},
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jordanToken}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "7 Member runs the expiry check → 403",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('403 Forbidden (admins only)', () => pm.response.to.have.status(403));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"url": {
+					"raw": "{{baseUrl}}/api/memberships/expire",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"memberships",
+						"expire"
+					]
+				},
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{memberToken}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "8 Expiry check without logging in → 401",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"url": {
+					"raw": "{{baseUrl}}/api/memberships/expire",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"memberships",
+						"expire"
+					]
+				},
+				"auth": {
+					"type": "noauth"
+				}
+			},
+			"response": []
+		}
+	],
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:5001"
+		},
+		{
+			"key": "adminEmail",
+			"value": "admin@gym.local"
+		},
+		{
+			"key": "adminPassword",
+			"value": ""
+		},
+		{
+			"key": "demoPassword",
+			"value": ""
+		},
+		{
+			"key": "adminToken",
+			"value": ""
+		},
+		{
+			"key": "memberToken",
+			"value": ""
+		},
+		{
+			"key": "jordanToken",
+			"value": ""
+		}
+	]
+}
