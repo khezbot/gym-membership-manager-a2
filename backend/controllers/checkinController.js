@@ -1,0 +1,50 @@
+const CheckIn = require('../models/CheckIn');
+const { checkInService } = require('../services/checkin/CheckInService');
+const { calendarDate } = require('../utils/dates');
+
+// What the front desk and the member see for one visit.
+const visitJson = (visit, member) => ({
+  _id: visit._id,
+  gymDay: visit.gymDay,
+  checkedInAt: visit.createdAt,
+  planName: visit.planName,
+  member: member ? { _id: member._id, name: member.name, email: member.email } : visit.member,
+});
+
+// POST /api/checkins  (admin) body: { email }
+// FR-12: checks the member in if every rule passes. A refusal (400, 403, 404,
+// 409) is a CheckInError, which the error handler turns into { message, code }.
+const checkInMember = async (req, res, next) => {
+  try {
+    const { visit, member } = await checkInService.checkIn(req.body.email, req.user.id);
+    return res.status(201).json({
+      message: `${member.name} is checked in${visit.planName ? ` (${visit.planName})` : ''}.`,
+      checkIn: visitJson(visit, member),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// GET /api/checkins  (admin) — today's check-ins, newest first
+const getTodaysCheckIns = async (req, res, next) => {
+  try {
+    const gymDay = calendarDate();
+    const visits = await CheckIn.find({ gymDay }).populate('member', 'name email').sort({ createdAt: -1 });
+    return res.json({ gymDay, count: visits.length, checkIns: visits.map((v) => visitJson(v)) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// GET /api/checkins/mine  (member) — the member's own visits, newest first
+const getMyCheckIns = async (req, res, next) => {
+  try {
+    const visits = await CheckIn.find({ member: req.user.id }).sort({ createdAt: -1 }).limit(100);
+    return res.json(visits.map((v) => visitJson(v)));
+  } catch (error) {
+    return next(error);
+  }
+};
+
+module.exports = { checkInMember, getTodaysCheckIns, getMyCheckIns };

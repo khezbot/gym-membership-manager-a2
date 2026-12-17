@@ -16,6 +16,7 @@ app.get('/api/health', getHealth);
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/plans', require('./routes/planRoutes'));
 app.use('/api/memberships', require('./routes/membershipRoutes'));
+app.use('/api/checkins', require('./routes/checkinRoutes'));
 
 // Must stay after the routers: unknown /api paths, then the error handler.
 app.use('/api', notFound);
