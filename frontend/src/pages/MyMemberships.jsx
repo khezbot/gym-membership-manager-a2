@@ -58,7 +58,11 @@ const MyMemberships = () => {
                 {m.endDate && ` · Ends ${formatDate(m.endDate)}`}
               </p>
               {m.status === 'active' && m.endDate && (
-                <p className="text-sm font-semibold text-green-700 mt-1">{daysLeft(m.endDate)} days left</p>
+                <p className="text-sm font-semibold text-green-700 mt-1">
+                  {daysLeft(m.endDate)} days left
+                  {' · '}
+                  <Link to="/my-visits" className="text-indigo-700 underline">View my visits</Link>
+                </p>
               )}
               {m.status === 'expired' && (
                 <p className="text-sm text-orange-800 mt-1">

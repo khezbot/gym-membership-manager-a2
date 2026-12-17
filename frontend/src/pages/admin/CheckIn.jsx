@@ -7,20 +7,24 @@ const formatTime = (d) => new Date(d).toLocaleTimeString('en-AU', { hour: 'numer
 // FR-12: the front desk checks a member in by email and sees today's visits.
 const CheckIn = () => {
   const [email, setEmail] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [today, setToday] = useState({ checkIns: [] });
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(() => {
+  const load = useCallback((targetDate = dateFilter) => {
+    setLoading(true);
     axiosInstance
-      .get('/api/checkins')
+      .get('/api/checkins', { params: targetDate ? { date: targetDate } : {} })
       .then(({ data }) => setToday(data))
-      .catch((err) => setMsg({ type: 'error', text: errorMessage(err, "Could not load today's check-ins.") }))
+      .catch((err) => setMsg({ type: 'error', text: errorMessage(err, 'Could not load check-ins.') }))
       .finally(() => setLoading(false));
-  }, []);
+  }, [dateFilter]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    load(dateFilter);
+  }, [load, dateFilter]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -29,7 +33,11 @@ const CheckIn = () => {
       const { data } = await axiosInstance.post('/api/checkins', { email });
       setMsg({ type: 'success', text: data.message });
       setEmail('');
-      load();
+      if (dateFilter) {
+        setDateFilter('');
+      } else {
+        load('');
+      }
     } catch (err) {
       // 400, 403, 404 or 409: the server says exactly why the member can't come in.
       setMsg({ type: 'error', text: errorMessage(err) });
@@ -50,10 +58,31 @@ const CheckIn = () => {
         </Button>
       </form>
 
-      <h2 className="text-lg font-bold mb-2">Checked in today{today.gymDay ? ` (${today.gymDay})` : ''}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h2 className="text-lg font-bold">
+          {dateFilter ? `Checked in on ${today.gymDay || dateFilter}` : `Checked in today${today.gymDay ? ` (${today.gymDay})` : ''}`}
+          {!loading && ` · ${today.checkIns.length}`}
+        </h2>
+        <div className="flex items-center gap-2 text-sm">
+          <label htmlFor="checkin-date" className="text-gray-600">Date:</label>
+          <input
+            id="checkin-date"
+            type="date"
+            value={dateFilter || today.gymDay || ''}
+            onChange={(e) => setDateFilter(e.target.value)}
+            className="border rounded px-2 py-1 bg-white"
+          />
+          {dateFilter && (
+            <Button variant="secondary" onClick={() => setDateFilter('')}>Today</Button>
+          )}
+        </div>
+      </div>
       {loading && <p>Loading…</p>}
       {!loading && today.checkIns.length === 0 && (
-        <EmptyState title="No one has checked in yet today" message="Check-ins appear here as members arrive." />
+        <EmptyState
+          title={dateFilter ? `No check-ins recorded on ${today.gymDay || dateFilter}` : 'No one has checked in yet today'}
+          message="Check-ins appear here as members arrive."
+        />
       )}
       {today.checkIns.length > 0 && (
         <table className="w-full bg-white shadow rounded text-left">

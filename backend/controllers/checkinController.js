@@ -1,6 +1,9 @@
 const CheckIn = require('../models/CheckIn');
+const { AppError } = require('../errors/AppError');
 const { checkInService } = require('../services/checkin/CheckInService');
-const { calendarDate } = require('../utils/dates');
+const { calendarDate, toUtcDay } = require('../utils/dates');
+
+const GYM_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // What the front desk and the member see for one visit.
 const visitJson = (visit, member) => ({
@@ -26,10 +29,14 @@ const checkInMember = async (req, res, next) => {
   }
 };
 
-// GET /api/checkins  (admin) — today's check-ins, newest first
+// GET /api/checkins?date=YYYY-MM-DD  (admin) — check-ins for a gym day (today by default), newest first
 const getTodaysCheckIns = async (req, res, next) => {
   try {
-    const gymDay = calendarDate();
+    const requested = String((req.query && req.query.date) || '').trim();
+    if (requested && (!GYM_DAY.test(requested) || toUtcDay(requested) === null)) {
+      throw new AppError('Date must be a valid YYYY-MM-DD calendar day', 400, 'INVALID_DATE');
+    }
+    const gymDay = requested || calendarDate();
     const visits = await CheckIn.find({ gymDay }).populate('member', 'name email').sort({ createdAt: -1 });
     return res.json({ gymDay, count: visits.length, checkIns: visits.map((v) => visitJson(v)) });
   } catch (error) {
