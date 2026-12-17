@@ -12,6 +12,7 @@ const MembershipRequests = () => {
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [rejecting, setRejecting] = useState(null);
   const [note, setNote] = useState('');
+  const [checkingIn, setCheckingIn] = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -44,6 +45,20 @@ const MembershipRequests = () => {
       load();
     } catch (err) {
       setMsg({ type: 'error', text: errorMessage(err) });
+    }
+  };
+
+  // FR-12 (GMA-39): one-click front-desk check-in directly from an active membership row.
+  const quickCheckIn = async (m) => {
+    if (!m.member || !m.member.email) return;
+    setCheckingIn(m._id);
+    try {
+      const { data } = await axiosInstance.post('/api/checkins', { email: m.member.email });
+      setMsg({ type: 'success', text: data.message });
+    } catch (err) {
+      setMsg({ type: 'error', text: errorMessage(err) });
+    } finally {
+      setCheckingIn(null);
     }
   };
 
@@ -115,6 +130,16 @@ const MembershipRequests = () => {
                         <Button variant="secondary" onClick={() => setRejecting(null)}>Back</Button>
                       </div>
                     </div>
+                  )}
+                  {m.status === 'active' && m.member && m.member.email && (
+                    <Button
+                      variant="secondary"
+                      disabled={checkingIn === m._id}
+                      onClick={() => quickCheckIn(m)}
+                      className="mr-2"
+                    >
+                      {checkingIn === m._id ? 'Checking…' : 'Check in'}
+                    </Button>
                   )}
                   {m.status !== 'pending' && m.adminNote && <span className="text-sm text-gray-600">{m.adminNote}</span>}
                 </td>
