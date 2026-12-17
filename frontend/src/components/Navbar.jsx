@@ -23,12 +23,14 @@ const Navbar = () => {
             {user.role === 'admin' ? (
               <>
                 <NavLink to="/admin/requests" className={linkClass}>Requests</NavLink>
+                <NavLink to="/admin/check-in" className={linkClass}>Check-in</NavLink>
                 <NavLink to="/admin/plans" className={linkClass}>Manage plans</NavLink>
               </>
             ) : (
               <>
                 <NavLink to="/plans" className={linkClass}>Plans</NavLink>
                 <NavLink to="/my-memberships" className={linkClass}>My memberships</NavLink>
+                <NavLink to="/my-visits" className={linkClass}>My visits</NavLink>
               </>
             )}
             <NavLink to="/profile" className={linkClass}>Profile</NavLink>
