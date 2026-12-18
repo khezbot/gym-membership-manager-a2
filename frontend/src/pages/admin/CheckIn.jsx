@@ -11,16 +11,25 @@ const CheckIn = () => {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [today, setToday] = useState({ checkIns: [] });
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const loadSummary = useCallback(() => {
+    axiosInstance
+      .get('/api/checkins/summary')
+      .then(({ data }) => setSummary(data))
+      .catch(() => {});
+  }, []);
 
   const load = useCallback((targetDate = dateFilter) => {
     setLoading(true);
+    loadSummary();
     axiosInstance
       .get('/api/checkins', { params: targetDate ? { date: targetDate } : {} })
       .then(({ data }) => setToday(data))
       .catch((err) => setMsg({ type: 'error', text: errorMessage(err, 'Could not load check-ins.') }))
       .finally(() => setLoading(false));
-  }, [dateFilter]);
+  }, [dateFilter, loadSummary]);
 
   useEffect(() => {
     load(dateFilter);
@@ -48,6 +57,27 @@ const CheckIn = () => {
 
   return (
     <Page title="Front-desk check-in" subtitle="Members with a membership that is active today can come in, once a day.">
+      {summary && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+          <div className="bg-white shadow rounded p-3">
+            <div className="text-xs uppercase tracking-wide text-gray-500">Checked in today</div>
+            <div className="text-2xl font-bold text-indigo-700 mt-1">{summary.checkedInToday}</div>
+            <div className="text-xs text-gray-500">{summary.attendanceRate}% of active</div>
+          </div>
+          <div className="bg-white shadow rounded p-3">
+            <div className="text-xs uppercase tracking-wide text-gray-500">Active memberships</div>
+            <div className="text-2xl font-bold text-green-700 mt-1">{summary.activeMemberships}</div>
+          </div>
+          <div className="bg-white shadow rounded p-3">
+            <div className="text-xs uppercase tracking-wide text-gray-500">Pending requests</div>
+            <div className="text-2xl font-bold text-yellow-700 mt-1">{summary.pendingRequests}</div>
+          </div>
+          <div className="bg-white shadow rounded p-3">
+            <div className="text-xs uppercase tracking-wide text-gray-500">Expired memberships</div>
+            <div className="text-2xl font-bold text-orange-700 mt-1">{summary.expiredMemberships}</div>
+          </div>
+        </div>
+      )}
       <Alert type={msg.type || 'info'} onClose={() => setMsg({ type: '', text: '' })}>{msg.text}</Alert>
       <form onSubmit={submit} className="bg-white shadow rounded p-4 mb-6 flex gap-3 items-end">
         <div className="flex-1">

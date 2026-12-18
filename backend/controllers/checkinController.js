@@ -1,6 +1,7 @@
 const CheckIn = require('../models/CheckIn');
 const { AppError } = require('../errors/AppError');
 const { checkInService } = require('../services/checkin/CheckInService');
+const { checkInSummaryFacade } = require('../services/checkin/CheckInSummaryFacade');
 const { calendarDate, toUtcDay } = require('../utils/dates');
 
 const GYM_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,4 +55,14 @@ const getMyCheckIns = async (req, res, next) => {
   }
 };
 
-module.exports = { checkInMember, getTodaysCheckIns, getMyCheckIns };
+// GET /api/checkins/summary  (admin) — front-desk operations KPI snapshot (GMA-40)
+const getCheckInSummary = async (req, res, next) => {
+  try {
+    const summary = await checkInSummaryFacade.getSummary();
+    return res.json(summary);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+module.exports = { checkInMember, getTodaysCheckIns, getMyCheckIns, getCheckInSummary };
