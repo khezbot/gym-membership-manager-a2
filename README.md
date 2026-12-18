@@ -1,6 +1,6 @@
 # Gym Membership Manager
 
-A MERN (MongoDB, Express, React, Node.js) web app that lets gym **members** browse membership plans and request to join one, and lets gym **admins** (staff) manage plans and approve or reject requests. Built for IFQ636 Assignment 1 and extended in Assignment 2 by Mohammad Shayan Khezri Nassab and Ho Ming (Felix) Ho.
+A MERN (MongoDB, Express, React, Node.js) web app that lets gym **members** browse membership plans, request to join one and view their gym visits, and lets gym **admins** (staff) manage plans, approve or reject requests and check members in at the front desk. Built for IFQ636 Assignment 1 and extended in Assignment 2 by Mohammad Shayan Khezri Nassab, Ho Ming (Felix) Ho and George Gerges.
 
 - **Live URL:** http://gym-alb-865409892.ap-southeast-2.elb.amazonaws.com/ (an Application Load Balancer in front of two EC2 instances; the shared QUT AWS account stops the instances overnight)
 - **Jira:** https://shayanknassab.atlassian.net/jira/software/projects/GMA/boards/4
@@ -14,15 +14,16 @@ A MERN (MongoDB, Express, React, Node.js) web app that lets gym **members** brow
 | WP0 Shared platform | Mohammad | NFR-01, NFR-03, NFR-10: consistent JSON errors, a health check that names the serving EC2 instance, CI/CD to two load-balanced instances | Adapter (EC2 instance metadata) |
 | WP1 Membership expiry | Mohammad | FR-09, NFR-05: active memberships expire on their end date, checked at start-up, every hour and on demand | Singleton, encapsulation |
 | WP2 Concession pricing | Felix | FR-10, NFR-06: Standard, Student (20% off) and Senior 65+ (25% off) prices, promo codes on Standard price, every price calculated on the server | Strategy, inheritance, polymorphism |
+| WP4 Front-desk check-in | George | FR-12, NFR-08: staff check members in by email (admitted only with a membership active today in Brisbane time, at most once per gym day), members view their own visits | Chain of Responsibility, inheritance, polymorphism |
 
 ## Features
 
 | Role | What they can do |
 |------|------------------|
-| Member | Register / log in, browse active plans, request a plan with a start date and a price type (Standard, Student or Senior with a card number) or a promo code, see the price before sending, see request status (pending / active / expired / rejected / cancelled), cancel a pending or active membership, join again after a membership expires, edit profile |
-| Admin | Log in, create / edit / deactivate / delete plans, view requests filtered by status (including expired) with each request's price and card number, approve (end date is calculated) or reject (reason required), run the expiry check on demand |
+| Member | Register / log in, browse active plans, request a plan with a start date and a price type (Standard, Student or Senior with a card number) or a promo code, see the price before sending, see request status (pending / active / expired / rejected / cancelled), cancel a pending or active membership, join again after a membership expires, view own gym visits, edit profile |
+| Admin | Log in, create / edit / deactivate / delete plans, view requests filtered by status (including expired) with each request's price and card number, approve (end date is calculated) or reject (reason required), run the expiry check on demand, check members in at the front desk by email and view daily check-ins |
 
-**Business rules:** one open (pending or active) membership per member, and an expired membership is not open; a plan with open memberships can't be deleted (deactivate it instead); plan names are unique; start date must be today to 60 days ahead; rejecting needs a reason; nobody can self-register as admin; a student needs a student number (n plus 8 or 9 digits) and a senior a 7 or 8 digit Seniors Card number; promo codes can't be combined with a Student or Senior price; prices are calculated on the server, rounded to the cent and never below $0.00.
+**Business rules:** one open (pending or active) membership per member, and an expired membership is not open; a plan with open memberships can't be deleted (deactivate it instead); plan names are unique; start date must be today to 60 days ahead; rejecting needs a reason; nobody can self-register as admin; a student needs a student number (n plus 8 or 9 digits) and a senior a 7 or 8 digit Seniors Card number; promo codes can't be combined with a Student or Senior price; prices are calculated on the server, rounded to the cent and never below $0.00; front-desk check-in admits only a member whose membership is active on today's Brisbane calendar day, at most once per member per gym day (enforced by a rule and a unique database index).
 
 ## Architecture
 
@@ -38,7 +39,7 @@ GitHub Actions: tests every push and pull request; deploys each merge to main
 through a self-hosted runner on each instance, one instance at a time.
 ```
 
-- `backend/` – Express REST API. `models/` (User, Plan, Membership), `controllers/`, `routes/`, `middleware/` (`protect` = JWT check, `authorize(role)` = role check, `errorHandler`, `validateId`), `services/expiry/` (ExpiryScheduler, expireOverdue), `services/pricing/` (PricingStrategy, PriceCalculator), `services/instance/` (InstanceInfo), `utils/` (validation, calendar dates in the gym's time zone).
+- `backend/` – Express REST API. `models/` (User, Plan, Membership, CheckIn), `controllers/`, `routes/`, `middleware/` (`protect` = JWT check, `authorize(role)` = role check, `errorHandler`, `validateId`), `services/expiry/` (ExpiryScheduler, expireOverdue), `services/pricing/` (PricingStrategy, PriceCalculator), `services/checkin/` (CheckInRule, CheckInService), `services/instance/` (InstanceInfo), `utils/` (validation, calendar dates in the gym's time zone).
 - `frontend/` – React 18 + Tailwind. `pages/` (member pages and `pages/admin/`), `components/ui.jsx` (shared Button, Field, Alert, EmptyState, StatusBadge), `ProtectedRoute.jsx`.
 - The frontend calls the API on the same origin (`/api/...`), so no server address is hard-coded and only port 80 is public.
 
@@ -62,6 +63,9 @@ through a self-hosted runner on each instance, one instance at a time.
 | GET | /api/memberships?status= | admin | All requests |
 | PATCH | /api/memberships/:id/review | admin | Approve / reject |
 | POST | /api/memberships/expire | admin | Run the expiry check now (A2) |
+| POST | /api/checkins | admin | Check a member in by email (A2) |
+| GET | /api/checkins | admin | Today's check-ins, newest first (A2) |
+| GET | /api/checkins/mine | member | Own check-in visits, newest first (A2) |
 
 ## Local setup
 
@@ -74,7 +78,7 @@ cp backend/.env.example backend/.env    # then edit MONGO_URI, JWT_SECRET, ADMIN
 npm run seed --prefix backend           # creates the admin account + 3 sample plans
 npm run seed:demo --prefix backend      # demo members alex, sam, jordan, casey and taylor @demo.gym
 npm run dev                             # API on :5001, React on :3000
-npm test                                # 100 backend unit tests (Mocha/Chai/Sinon)
+npm test                                # 120 backend unit tests (Mocha/Chai/Sinon)
 npm run coverage --prefix backend       # coverage report (c8)
 ```
 
